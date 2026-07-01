@@ -67,6 +67,11 @@ function getGeminiClient() {
   return aiClient;
 }
 
+// Helper function to escape regex special characters
+function escapeRegex(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 // --- API ROUTES ---
 
 // 1. Get Categories and Subjects list
@@ -142,6 +147,10 @@ app.get("/api/:category/topics", async (req, res) => {
 app.get("/api/questions", async (req, res) => {
   try {
     const { subject, topic } = req.query;
+    
+    // Log incoming request for debugging
+    console.log("GET /api/questions - subject:", subject, "topic:", topic);
+    
     if (!subject) {
       return res.status(400).json({ error: "Subject is required" });
     }
@@ -152,12 +161,20 @@ app.get("/api/questions", async (req, res) => {
       });
     }
 
-    const query = { subject: { $regex: new RegExp(`^${subject}$`, "i") } };
+    // Escape regex special characters to prevent regex injection
+    const escapedSubject = escapeRegex(subject);
+    const query = { subject: { $regex: new RegExp(`^${escapedSubject}$`, "i") } };
+    
     if (topic) {
-      query.topic = { $regex: new RegExp(`^${topic}$`, "i") };
+      const escapedTopic = escapeRegex(topic);
+      query.topic = { $regex: new RegExp(`^${escapedTopic}$`, "i") };
     }
 
+    console.log("MongoDB query:", JSON.stringify(query));
+    
     const filtered = await questionsCollection.find(query).toArray();
+    
+    console.log("Found", filtered.length, "questions");
 
     if (filtered.length === 0) {
       return res.status(404).json({
@@ -171,6 +188,7 @@ app.get("/api/questions", async (req, res) => {
 
     res.json({ questions: selected, totalAvailable: filtered.length });
   } catch (error) {
+    console.error("Error in /api/questions:", error);
     res.status(500).json({ error: error.message });
   }
 });
@@ -494,3 +512,4 @@ async function startServer() {
 }
 
 startServer();
+
