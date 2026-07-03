@@ -52,7 +52,7 @@ function getGeminiClient() {
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
       throw new Error(
-        "GEMINI_API_KEY environment variable is not defined in Secrets panel."
+        "GEMINI_API_KEY environment variable is not defined in Secrets panel.",
       );
     }
     aiClient = new GoogleGenAI({
@@ -130,6 +130,7 @@ app.get("/api/:category/topics", async (req, res) => {
             count: 1,
           },
         },
+        { $sort: { count: -1 } },
       ])
       .toArray();
     res.json(results);
@@ -142,8 +143,8 @@ app.get("/api/:category/topics", async (req, res) => {
 app.get("/api/questions", async (req, res) => {
   try {
     const { subject, topic } = req.query;
-    if (!subject) {
-      return res.status(400).json({ error: "Subject is required" });
+    if (!subject && !topic) {
+      return res.status(400).json({ error: "Subject or Topic is required" });
     }
 
     if (!isMongoConnected || !questionsCollection) {
@@ -152,24 +153,26 @@ app.get("/api/questions", async (req, res) => {
       });
     }
 
-    const query = { subject: { $regex: new RegExp(`^${subject}$`, "i") } };
+    let query = {};
+
+    if (subject) {
+      query.subject = { $regex: new RegExp(`^${subject}$`, "i") };
+    }
     if (topic) {
       query.topic = { $regex: new RegExp(`^${topic}$`, "i") };
     }
 
-    const filtered = await questionsCollection.find(query).toArray();
+    const filtered = await questionsCollection
+      .aggregate([{ $match: query }, { $sample: { size: 10 } }])
+      .toArray();
 
-    if (filtered.length === 0) {
+    if (filtered === 0) {
       return res.status(404).json({
         error: `No questions found in MongoDB for the chosen criteria.`,
       });
     }
 
-    // Shuffle questions and select up to 10
-    const shuffled = [...filtered].sort(() => 0.5 - Math.random());
-    const selected = shuffled.slice(0, 10);
-
-    res.json({ questions: selected, totalAvailable: filtered.length });
+    res.json({ questions: filtered, totalAvailable: filtered.length });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -287,9 +290,9 @@ app.post("/api/analyze-weaknesses", async (req, res) => {
           {
             area: "General Performance Review",
             description: `You solved the quiz in ${Math.round(
-              elapsedSeconds
+              elapsedSeconds,
             )} seconds with an accuracy of ${Math.round(
-              (score / totalQuestions) * 100
+              (score / totalQuestions) * 100,
             )}%.`,
             actionableStep:
               "Go through the step-by-step explanations for each question you missed to clarify any recurring mistakes.",
@@ -409,12 +412,10 @@ app.post("/api/generate-explanation", async (req, res) => {
         .json({ error: "Please enter a question description first." });
     }
     if (!correctOption) {
-      return res
-        .status(400)
-        .json({
-          error:
-            "Please configure answer options and specify the correct option first.",
-        });
+      return res.status(400).json({
+        error:
+          "Please configure answer options and specify the correct option first.",
+      });
     }
 
     let ai;
@@ -458,13 +459,11 @@ Your response must be a single short paragraph containing only the conceptual ex
     res.json({ explanation: outputText.trim() });
   } catch (error) {
     console.error("Gemini Error:", error);
-    res
-      .status(500)
-      .json({
-        error:
-          error.message ||
-          "An unexpected error occurred during explanation generation.",
-      });
+    res.status(500).json({
+      error:
+        error.message ||
+        "An unexpected error occurred during explanation generation.",
+    });
   }
 });
 
