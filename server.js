@@ -142,7 +142,7 @@ app.get("/api/:category/topics", async (req, res) => {
 // 2. Fetch a set of 10 questions for a chosen category (subject & optional topic)
 app.get("/api/questions", async (req, res) => {
   try {
-    const { subject, topic } = req.query;
+    const { subject, topic, ques } = req.query;
     if (!subject && !topic) {
       return res.status(400).json({ error: "Subject or Topic is required" });
     }
@@ -162,9 +162,14 @@ app.get("/api/questions", async (req, res) => {
       query.topic = { $regex: new RegExp(`^${topic}$`, "i") };
     }
 
-    const filtered = await questionsCollection
-      .aggregate([{ $match: query }, { $sample: { size: 10 } }])
-      .toArray();
+    let filtered = [];
+    if (ques == "all") {
+      filtered = await questionsCollection.find( query ).toArray();
+    } else {
+      filtered = await questionsCollection
+        .aggregate([{ $match: query }, { $sample: { size: 10 } }])
+        .toArray();
+    }
 
     if (filtered === 0) {
       return res.status(404).json({
